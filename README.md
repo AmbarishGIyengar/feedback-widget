@@ -1,83 +1,213 @@
-# Feedback widget → GitHub repo
+# Feedback Widget
 
-A small feedback form that stores each submission as an entry in a JSON file
-committed to a GitHub repo. The browser talks to your Lambda; the Lambda holds
-the GitHub token and does the commit. **The token never touches the frontend.**
+A drop-in user-feedback form for a web app, with a backend that stores each
+response as an entry in a JSON file **committed to a GitHub repo**. The GitHub
+token stays server-side and is never exposed to the browser.
+
+> **This repository is a guide + template.** It contains the form, the Lambda
+> handler, an infra template, and the docs to set it up. It is **not** where your
+> feedback responses get stored — responses should go to a **separate repo** you
+> choose (see [Where responses go](#where-responses-go)). Nothing here writes to
+> this repo at runtime.
+
+---
+
+## Contents
+
+| File | What it is |
+| --- | --- |
+| [`feedback-form-dynamic.html`](feedback-form-dynamic.html) | **Recommended.** Schema-driven form — edit one config array to change questions. |
+| [`feedback-form.html`](feedback-form.html) | Simpler static form with hardcoded fields. |
+| [`feedback-lambda.js`](feedback-lambda.js) | Node.js 18+ Lambda handler that commits responses to a repo via the GitHub API. |
+| [`template.yaml`](template.yaml) | AWS SAM template that provisions the Lambda + API Gateway. |
+| [`PROPOSAL.md`](PROPOSAL.md) | Design doc: proposed solution, alternatives by architecture, and implementation guide. |
+
+---
+
+## How it works
+
+A browser can't hold a GitHub write token safely, so a small backend does the
+commit. The flow:
 
 ```
-Browser (feedback-form.html)
-      │  POST JSON
+Browser (feedback form)
+      │  POST JSON  (no secrets)
       ▼
-AWS Lambda (feedback-lambda.js)      ← GITHUB_TOKEN lives here
-      │  GitHub Contents API (read → append → write)
+AWS Lambda  (holds GITHUB_TOKEN)
+      │  GitHub Contents API:  read → append → write
       ▼
-Your repo: data/feedback.json        ← one JSON array, one object per response
+Your responses repo:  data/feedback.json   ← one JSON array, one object per response
 ```
 
-## Files
+1. User submits the form; the browser POSTs a JSON payload to the Lambda.
+2. Lambda validates + sanitizes it, adds an `id` and `submittedAt`.
+3. Lambda reads the current `data/feedback.json` from your **responses repo**,
+   appends the entry, and commits. On a concurrent-write (SHA) conflict it
+   re-reads and retries up to 3×.
+4. Lambda returns `201 { ok: true, id }`; the form shows a success message.
 
-| File                | What it is                                             |
-| ------------------- | ------------------------------------------------------ |
-| `feedback-form.html`| The form. Drop into a page or port the markup to React.|
-| `feedback-lambda.js`| Node.js 18+ Lambda handler that commits to the repo.   |
+---
 
-## Setup
+## Where responses go
+
+The Lambda writes to whatever repo you name in the `GITHUB_REPO` env var — **keep
+that separate from this guide repo.** Options:
+
+- A dedicated private repo, e.g. `your-org/feedback-responses` *(recommended)*.
+- Any existing private repo, into a path like `data/feedback.json`.
+
+Keep the responses repo **private** — submissions can contain personal data. The
+file at `DATA_PATH` is created automatically on the first submission; you don't
+need to pre-create it.
+
+---
+
+## Quick start
 
 ### 1. Create a GitHub token
-Create a **fine-grained personal access token** scoped to the repo you want to
-store feedback in, with **Repository permissions → Contents: Read and write**.
-Copy the token — you'll set it as an env var, never commit it.
+Create a **fine-grained personal access token** scoped to your **responses repo**,
+with **Repository permissions → Contents: Read and write**. Copy the token
+(`github_pat_…`) — you'll pass it as an env var, never commit it.
 
-### 2. Deploy the Lambda
-Deploy `feedback-lambda.js` as a Node.js 18+ (or later) function, exposed via
-API Gateway (proxy integration) or a Lambda Function URL. Set these env vars:
+### 2. Deploy the Lambda + API Gateway (AWS SAM)
+Install the tools once:
+```bash
+brew install aws-sam-cli awscli
+aws configure
+```
+Deploy from this folder:
+```bash
+sam deploy --guided --template-file template.yaml
+```
+The guided prompts ask for the parameters below. Answer **yes** to
+"Save arguments to samconfig.toml" for one-command redeploys.
 
-| Variable        | Required | Example                    |
-| --------------- | -------- | -------------------------- |
-| `GITHUB_TOKEN`  | yes      | `github_pat_...`           |
-| `GITHUB_REPO`   | yes      | `ambiii/my-webapp`         |
-| `GITHUB_BRANCH` | no       | `main` (default)           |
-| `DATA_PATH`     | no       | `data/feedback.json` (default) |
-| `ALLOW_ORIGIN`  | no       | `https://yoursite.com` (default `*` — lock this down in prod) |
+| Parameter / env var | Required | Default | Notes |
+| --- | --- | --- | --- |
+| `GITHUB_TOKEN` | yes | — | Fine-grained PAT, Contents R/W |
+| `GITHUB_REPO` | yes | — | **Responses** repo, `owner/name` |
+| `GITHUB_BRANCH` | no | `main` | |
+| `DATA_PATH` | no | `data/feedback.json` | File to append to |
+| `ALLOW_ORIGIN` | no | `*` | Set to your site origin in prod |
 
-The handler auto-creates `DATA_PATH` on the first submission, so you don't need
-to pre-create the file.
+On success, SAM prints `FeedbackEndpoint` — your form's URL.
 
-### 3. Wire up the form
-In `feedback-form.html`, set the endpoint to your deployed URL:
+> Not using SAM? Deploy `feedback-lambda.js` to a Node 18+ Lambda (handler
+> `feedback-lambda.handler`), set the env vars, and put a `POST /feedback`
+> API Gateway route (Lambda proxy integration) in front of it.
 
+### 3. Add the form to your app
+In the form HTML, point `data-endpoint` at the deployed URL:
 ```html
-<div class="fb-widget" data-endpoint="https://YOUR-LAMBDA-URL/feedback">
+<div class="fb-widget" data-endpoint="https://abc123.execute-api.us-east-1.amazonaws.com/prod/feedback">
+```
+Then embed the markup, `<style>`, and `<script>` in a page, or port the fields to
+a component. Use [`feedback-form-dynamic.html`](feedback-form-dynamic.html) unless
+you want the simpler static one.
+
+### 4. Test the pipeline
+```bash
+curl -X POST https://YOUR-ENDPOINT/prod/feedback \
+  -H "Content-Type: application/json" \
+  -d '{"rating":5,"category":"general","message":"testing the pipeline"}'
+```
+Expect `201 {"ok":true,"id":"..."}`, then check your **responses repo** for a new
+commit adding `data/feedback.json`.
+
+### 5. Lock down for production
+- Redeploy with `ALLOW_ORIGIN` set to your real domain (not `*`).
+- Keep the responses repo private.
+- The dynamic form ships with a honeypot spam trap; add a rate limit if the form
+  is public (see [Security & privacy](#security--privacy)).
+
+---
+
+## Customizing the questions
+
+[`feedback-form-dynamic.html`](feedback-form-dynamic.html) is **schema-driven**:
+every question lives in the `FEEDBACK_FORM` config at the top of its `<script>`.
+Edit that array — the form renders itself, and the Lambda needs no change (it
+sanitizes fields generically).
+
+```js
+const FEEDBACK_FORM = {
+  title: "Send us feedback",
+  submitLabel: "Send feedback",
+  fields: [
+    { name: "rating",   label: "Rate your experience", type: "rating", required: true },
+    { name: "category", label: "What is this about?",  type: "select",
+      options: [
+        { value: "bug",     label: "Bug / something broke" },
+        { value: "data",    label: "Data accuracy" },
+        { value: "feature", label: "Feature request" },
+      ] },
+    { name: "message",  label: "Your feedback", type: "textarea", required: true, maxLength: 2000 },
+  ],
+};
 ```
 
-Then include the markup, `<style>`, and `<script>` in your app.
+**Field types:** `text`, `email`, `textarea`, `select`, `rating` (stars), `checkbox`.
+**Common keys:** `name` (becomes the JSON key), `label`, `required`, `placeholder`,
+`maxLength`, `help`, and `options` (for `select`).
 
-## Stored format
+To also cap a new field's length server-side, add one line to `sanitize()` in
+[`feedback-lambda.js`](feedback-lambda.js) — otherwise new fields flow straight
+through to storage.
 
-`data/feedback.json` is a JSON array; each submission looks like:
+---
+
+## Stored record shape
+
+Each submission is one object in the `data/feedback.json` array:
 
 ```json
 {
-  "name": "Jane",
-  "email": "jane@example.com",
+  "id": "l2k3j4mabc",
+  "submittedAt": "2026-08-05T12:34:56.789Z",
   "rating": 5,
   "category": "feature",
+  "ticker": "AAPL",
   "message": "Loving the new dashboard.",
-  "page": "https://yoursite.com/dashboard",
-  "userAgent": "Mozilla/5.0 …",
-  "id": "l2k3j4mabc",
-  "submittedAt": "2026-08-05T12:34:56.789Z"
+  "name": "Jane",
+  "email": "jane@example.com",
+  "contactOk": true,
+  "page": "https://app.example.com/dashboard",
+  "userAgent": "Mozilla/5.0 …"
 }
 ```
 
-## Notes & tips
+---
 
-- **Concurrency:** the handler re-reads and retries up to 3× on a GitHub SHA
-  conflict, which covers low/moderate submission volume. For high volume,
-  point `DATA_PATH` at a datastore instead of a single committed file.
-- **Spam:** this has no bot protection. For a public form, add a honeypot field,
-  a rate limit, or a CAPTCHA in front of the Lambda.
-- **CSV instead of JSON:** if you prefer CSV, swap the `readFile`/`writeFile`
-  serialization in the handler — the commit logic is identical.
-- **Not AWS?** The handler is plain Node + `fetch`; only the `event`/`return`
-  shape is Lambda-specific. Adapt those two for another platform.
+## Security & privacy
+
+- **Token:** lives only in the Lambda env. Never ships to the browser, never
+  committed. `.gitignore` already excludes `samconfig.toml` and `.env`.
+- **CORS:** set `ALLOW_ORIGIN` to your production domain in prod.
+- **PII:** email + free-text may contain personal data — keep the responses repo
+  private, and avoid asking users for account numbers or sensitive identifiers.
+- **Spam:** the dynamic form includes a hidden honeypot field; bot submissions
+  are silently dropped. Add a per-IP rate limit in the Lambda (or a CAPTCHA) if
+  abuse appears.
+- **Auth (optional):** if users log in, attach the authenticated user id
+  server-side instead of trusting a client-sent email.
+
+---
+
+## Scaling note
+
+Committing every response to a single JSON file is ideal for low/moderate volume.
+The handler retries on write conflicts, but at high volume switch the store to a
+database (e.g. DynamoDB) and export to a repo on a schedule. See
+[`PROPOSAL.md`](PROPOSAL.md) §4 (alternatives by architecture) for details.
+
+---
+
+## Alternatives
+
+`PROPOSAL.md` covers the trade-offs in depth, including:
+
+- **Lambda → DynamoDB** with a scheduled repo export (for higher volume).
+- **GitHub Issues** as the store (for mostly-static sites).
+- **Third-party forms** (Google Forms / Formspree / Tally) — easiest to
+  integrate, but responses land off your infrastructure, which matters for a
+  fintech product handling PII.
