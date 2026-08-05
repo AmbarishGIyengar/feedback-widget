@@ -223,3 +223,9 @@ database (e.g. DynamoDB) and export to a repo on a schedule. See
 - **Third-party forms** (Google Forms / Formspree / Tally) — easiest to
   integrate, but responses land off your infrastructure, which matters for a
   fintech product handling PII.
+
+---
+
+## License
+
+[MIT](LICENSE) © Ambarish Iyengar
