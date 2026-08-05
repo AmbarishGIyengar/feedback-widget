@@ -64,19 +64,26 @@ need to pre-create it.
 
 ## Quick start
 
-### 1. Create a GitHub token
+### 1. Clone this repo
+```bash
+git clone https://github.com/AmbarishGIyengar/feedback-widget.git
+cd feedback-widget
+```
+
+### 2. Create a GitHub token
 Create a **fine-grained personal access token** scoped to your **responses repo**,
 with **Repository permissions → Contents: Read and write**. Copy the token
 (`github_pat_…`) — you'll pass it as an env var, never commit it.
 
-### 2. Deploy the Lambda + API Gateway (AWS SAM)
+### 3. Deploy the Lambda + API Gateway (AWS SAM)
 Install the tools once:
 ```bash
 brew install aws-sam-cli awscli
 aws configure
 ```
-Deploy from this folder:
+Build and deploy from the repo root:
 ```bash
+sam build --template-file template.yaml
 sam deploy --guided --template-file template.yaml
 ```
 The guided prompts ask for the parameters below. Answer **yes** to
@@ -96,7 +103,12 @@ On success, SAM prints `FeedbackEndpoint` — your form's URL.
 > `feedback-lambda.handler`), set the env vars, and put a `POST /feedback`
 > API Gateway route (Lambda proxy integration) in front of it.
 
-### 3. Add the form to your app
+Later redeploys (after the guided run saves `samconfig.toml`) are just:
+```bash
+sam build && sam deploy
+```
+
+### 4. Add the form to your app
 In the form HTML, point `data-endpoint` at the deployed URL:
 ```html
 <div class="fb-widget" data-endpoint="https://abc123.execute-api.us-east-1.amazonaws.com/prod/feedback">
@@ -105,7 +117,7 @@ Then embed the markup, `<style>`, and `<script>` in a page, or port the fields t
 a component. Use [`feedback-form-dynamic.html`](feedback-form-dynamic.html) unless
 you want the simpler static one.
 
-### 4. Test the pipeline
+### 5. Test the pipeline
 ```bash
 curl -X POST https://YOUR-ENDPOINT/prod/feedback \
   -H "Content-Type: application/json" \
@@ -114,7 +126,7 @@ curl -X POST https://YOUR-ENDPOINT/prod/feedback \
 Expect `201 {"ok":true,"id":"..."}`, then check your **responses repo** for a new
 commit adding `data/feedback.json`.
 
-### 5. Lock down for production
+### 6. Lock down for production
 - Redeploy with `ALLOW_ORIGIN` set to your real domain (not `*`).
 - Keep the responses repo private.
 - The dynamic form ships with a honeypot spam trap; add a rate limit if the form
