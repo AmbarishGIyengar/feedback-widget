@@ -20,7 +20,11 @@ token stays server-side and is never exposed to the browser.
 | [`feedback-form.html`](feedback-form.html) | Simpler static form with hardcoded fields. |
 | [`feedback-lambda.js`](feedback-lambda.js) | Node.js 18+ Lambda handler that commits responses to a repo via the GitHub API. |
 | [`template.yaml`](template.yaml) | AWS SAM template that provisions the Lambda + API Gateway. |
+| [`nextjs/`](nextjs/) | **Next.js integration** — a Route Handler + React/Tailwind form for embedding directly in a Next.js app (no separate Lambda). |
 | [`PROPOSAL.md`](PROPOSAL.md) | Design doc: proposed solution, alternatives by architecture, and implementation guide. |
+
+> **On Next.js?** Skip the AWS Lambda entirely — use the [`nextjs/`](nextjs/)
+> Route Handler instead. See [`nextjs/README.md`](nextjs/README.md).
 
 ---
 
