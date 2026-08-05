@@ -59,8 +59,20 @@ export default function FeedbackSection() {
 }
 ```
 
-It's styled with Tailwind to match Hedgewall's dark surface + amber accent. Pass
-`className` to tweak width/placement.
+It's styled to match Hedgewall's exact tokens (pulled from the live site):
+
+| Token | Value |
+| --- | --- |
+| Gold accent | `#f5c96e` |
+| Text on gold / dark surface | `#14161a` |
+| Page background | `#09090b` |
+| Headline font | `Newsreader` (serif, light, tight tracking) |
+| Body / input font | `Inter` (inherited from the app) |
+
+The heading references `Newsreader` by name, which resolves because Hedgewall
+already loads that font globally. If you use it outside Hedgewall, load Newsreader
+(e.g. via `next/font/google`) or change `SERIF` at the top of the component.
+Pass `className` to tweak width/placement.
 
 ### 4. Test
 Run the app and submit the form, or hit the endpoint directly:

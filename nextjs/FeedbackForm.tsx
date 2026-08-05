@@ -10,6 +10,15 @@
 
 import { useState } from "react";
 
+// Exact tokens pulled from hedgewall.in:
+//   gold accent  #f5c96e   ·   text-on-gold #14161a
+//   dark surface #14161a   ·   page bg      #09090b
+//   headline font: Newsreader (serif, light) · body font: Inter (inherited)
+const GOLD = "#f5c96e";
+const GOLD_HOVER = "#f7d68f";
+const INK = "#14161a"; // text on gold / dark surface
+const SERIF = '"Newsreader", Georgia, serif';
+
 // ─────────────────────────────────────────────────────────────────────────
 // EDIT THIS to change the form.
 // type: "text" | "email" | "textarea" | "select" | "rating" | "checkbox"
@@ -131,12 +140,17 @@ export default function FeedbackForm({ className = "" }: { className?: string })
       noValidate
       className={
         "w-full max-w-md flex flex-col gap-4 rounded-xl border border-white/10 " +
-        "bg-neutral-900/70 p-6 text-neutral-100 backdrop-blur " +
+        "bg-[#14161a]/80 p-6 text-[#f5f7fa] backdrop-blur " +
         className
       }
     >
       <div>
-        <h2 className="text-lg font-semibold tracking-tight">{TITLE}</h2>
+        <h2
+          className="text-2xl font-light tracking-tight"
+          style={{ fontFamily: SERIF, letterSpacing: "-0.02em" }}
+        >
+          {TITLE}
+        </h2>
         {DESCRIPTION && <p className="mt-1 text-sm text-neutral-400">{DESCRIPTION}</p>}
       </div>
 
@@ -155,8 +169,10 @@ export default function FeedbackForm({ className = "" }: { className?: string })
       <button
         type="submit"
         disabled={sending}
-        className="mt-1 rounded-lg bg-amber-400 px-4 py-2.5 text-sm font-semibold text-neutral-900
-                   transition hover:bg-amber-300 disabled:opacity-60"
+        style={{ backgroundColor: GOLD, color: INK }}
+        onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = GOLD_HOVER)}
+        onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = GOLD)}
+        className="mt-1 rounded-lg px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60"
       >
         {sending ? "Sending…" : SUBMIT_LABEL}
       </button>
@@ -196,8 +212,8 @@ function FieldRow({
   );
 
   const inputCls =
-    "rounded-lg border border-white/10 bg-neutral-950/60 px-3 py-2.5 text-sm text-neutral-100 " +
-    "placeholder:text-neutral-500 focus:border-amber-400 focus:outline-none focus:ring-1 focus:ring-amber-400";
+    "rounded-lg border border-white/10 bg-[#09090b]/60 px-3 py-2.5 text-sm text-[#f5f7fa] " +
+    "placeholder:text-neutral-500 focus:border-[#f5c96e] focus:outline-none focus:ring-1 focus:ring-[#f5c96e]";
 
   if (f.type === "checkbox") {
     return (
@@ -207,7 +223,8 @@ function FieldRow({
           name={f.name}
           checked={value === true}
           onChange={(e) => onChange(f.name, e.target.checked)}
-          className="h-4 w-4 accent-amber-400"
+          style={{ accentColor: GOLD }}
+          className="h-4 w-4"
         />
         {f.label}
       </label>
@@ -296,9 +313,10 @@ function StarRating({
           onMouseEnter={() => setHover(n)}
           onMouseLeave={() => setHover(0)}
           onClick={() => onChange(n)}
+          style={{ color: n <= active ? GOLD : undefined }}
           className={
             "text-2xl leading-none transition-colors " +
-            (n <= active ? "text-amber-400" : "text-neutral-600 hover:text-amber-300")
+            (n <= active ? "" : "text-neutral-600 hover:text-[#f5c96e]/70")
           }
         >
           ★
