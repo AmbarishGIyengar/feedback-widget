@@ -1,0 +1,68 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Feedback form -> Lambda -> commit to GitHub repo
+
+Parameters:
+  GitHubToken:
+    Type: String
+    NoEcho: true
+    Description: Fine-grained PAT with Contents Read/Write on the target repo
+  GitHubRepo:
+    Type: String
+    Description: "owner/name, e.g. ambiii/my-webapp"
+  GitHubBranch:
+    Type: String
+    Default: main
+  DataPath:
+    Type: String
+    Default: data/feedback.json
+  AllowOrigin:
+    Type: String
+    Default: "*"
+    Description: Set to your site origin in production, e.g. https://app.example.com
+
+Resources:
+  FeedbackFunction:
+    Type: AWS::Serverless::Function
+    Properties:
+      FunctionName: feedback-collector
+      Runtime: nodejs20.x
+      Handler: feedback-lambda.handler
+      CodeUri: ./
+      Timeout: 10
+      MemorySize: 128
+      Environment:
+        Variables:
+          GITHUB_TOKEN: !Ref GitHubToken
+          GITHUB_REPO: !Ref GitHubRepo
+          GITHUB_BRANCH: !Ref GitHubBranch
+          DATA_PATH: !Ref DataPath
+          ALLOW_ORIGIN: !Ref AllowOrigin
+      Events:
+        PostFeedback:
+          Type: Api
+          Properties:
+            Path: /feedback
+            Method: post
+            RestApiId: !Ref FeedbackApi
+        Preflight:
+          Type: Api
+          Properties:
+            Path: /feedback
+            Method: options
+            RestApiId: !Ref FeedbackApi
+
+  FeedbackApi:
+    Type: AWS::Serverless::Api
+    Properties:
+      StageName: prod
+      # The Lambda returns its own CORS headers; this handles them at the API too.
+      Cors:
+        AllowMethods: "'POST, OPTIONS'"
+        AllowHeaders: "'Content-Type'"
+        AllowOrigin: !Sub "'${AllowOrigin}'"
+
+Outputs:
+  FeedbackEndpoint:
+    Description: POST your feedback JSON here (set as data-endpoint in the form)
+    Value: !Sub "https://${FeedbackApi}.execute-api.${AWS::Region}.amazonaws.com/prod/feedback"

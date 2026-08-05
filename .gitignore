@@ -1,0 +1,15 @@
+# SAM / AWS build + config (samconfig.toml can hold your GitHub token as a param)
+.aws-sam/
+samconfig.toml
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Env / secrets
+.env
+.env.*
+*.pem
+
+# OS
+.DS_Store

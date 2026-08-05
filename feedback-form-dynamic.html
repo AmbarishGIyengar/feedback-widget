@@ -1,0 +1,231 @@
+<!-- Schema-driven feedback form.
+     To change the questions, edit ONLY the FEEDBACK_SCHEMA array below.
+     The form renders itself from it, and the Lambda accepts new fields
+     without any change (it sanitizes generically).
+
+     Set data-endpoint on .fb-widget to your deployed Lambda URL. -->
+<div class="fb-widget" data-endpoint="https://YOUR-LAMBDA-URL/feedback"></div>
+
+<style>
+  .fb-widget { --fb-accent: #4f46e5; --fb-bg: #fff; --fb-fg: #111827; --fb-border: #d1d5db; --fb-muted: #6b7280;
+    max-width: 460px; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fb-fg); }
+  .fb-form { display: flex; flex-direction: column; gap: 14px; background: var(--fb-bg);
+    padding: 24px; border: 1px solid var(--fb-border); border-radius: 12px; }
+  .fb-title { margin: 0 0 4px; font-size: 1.25rem; }
+  .fb-desc { margin: 0 0 8px; font-size: 0.9rem; color: var(--fb-muted); }
+  .fb-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+  .fb-field > span em { color: var(--fb-muted); font-style: normal; }
+  .fb-field input, .fb-field select, .fb-field textarea {
+    padding: 10px 12px; border: 1px solid var(--fb-border); border-radius: 8px;
+    font: inherit; background: #fff; color: var(--fb-fg); }
+  .fb-field textarea { resize: vertical; }
+  .fb-field :focus-visible { outline: 2px solid var(--fb-accent); outline-offset: 1px; border-color: var(--fb-accent); }
+  .fb-req { color: #dc2626; }
+  /* star rating */
+  .fb-stars { display: inline-flex; flex-direction: row-reverse; gap: 4px; justify-content: flex-end; }
+  .fb-stars input { position: absolute; opacity: 0; width: 0; height: 0; }
+  .fb-stars label { font-size: 1.5rem; line-height: 1; color: var(--fb-border); cursor: pointer; }
+  .fb-stars label:hover, .fb-stars label:hover ~ label,
+  .fb-stars input:checked ~ label { color: #f59e0b; }
+  .fb-stars input:focus-visible + label { outline: 2px solid var(--fb-accent); outline-offset: 2px; border-radius: 4px; }
+  /* honeypot: visually hidden, off-screen, not display:none (bots skip display:none) */
+  .fb-hp { position: absolute !important; left: -9999px !important; width: 1px; height: 1px; overflow: hidden; }
+  .fb-check { flex-direction: row; align-items: center; gap: 8px; }
+  .fb-check input { width: auto; }
+  .fb-submit { margin-top: 4px; padding: 11px 16px; border: 0; border-radius: 8px;
+    background: var(--fb-accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .fb-submit:disabled { opacity: 0.6; cursor: default; }
+  .fb-status { margin: 4px 0 0; font-size: 0.875rem; min-height: 1.2em; }
+  .fb-status.ok { color: #059669; }
+  .fb-status.err { color: #dc2626; }
+</style>
+
+<script>
+  // ─────────────────────────────────────────────────────────────────────────
+  // EDIT THIS to change the form. Each item is one question.
+  //
+  // Supported `type`: "text" | "email" | "textarea" | "select" | "rating" | "checkbox"
+  // Common keys:  name (required, becomes the JSON key), label, required,
+  //               placeholder, maxLength, help (small grey hint), options (select only)
+  // ─────────────────────────────────────────────────────────────────────────
+  const FEEDBACK_FORM = {
+    title: "Send us feedback",
+    description: "Help us improve the dashboard. Takes under a minute.",
+    submitLabel: "Send feedback",
+    fields: [
+      { name: "rating", label: "How would you rate your experience?", type: "rating", required: true },
+
+      { name: "category", label: "What is this about?", type: "select", options: [
+        { value: "general", label: "General" },
+        { value: "bug",     label: "Bug / something broke" },
+        { value: "data",    label: "Data accuracy (prices, fundamentals)" },
+        { value: "chart",   label: "Chart / indicator issue" },
+        { value: "feature", label: "Feature request" },
+        { value: "ux",      label: "Usability / design" },
+      ]},
+
+      { name: "ticker", label: "Related ticker or screen", type: "text",
+        placeholder: "e.g. AAPL, or /portfolio", maxLength: 60,
+        help: "Optional — helps us reproduce the issue." },
+
+      { name: "message", label: "Your feedback", type: "textarea", required: true,
+        maxLength: 2000, placeholder: "Tell us what's on your mind…" },
+
+      { name: "name", label: "Name", type: "text", maxLength: 80, placeholder: "Optional" },
+      { name: "email", label: "Email", type: "email", maxLength: 120,
+        placeholder: "Optional — only if you want a reply" },
+
+      { name: "contactOk", label: "You may contact me about this feedback", type: "checkbox" },
+    ],
+  };
+
+  // ─────────────────────────────────────────────────────────────────────────
+  // Renderer — you shouldn't need to touch anything below.
+  // ─────────────────────────────────────────────────────────────────────────
+  (function () {
+    const HONEYPOT = "website"; // bot trap; a real user never fills this
+
+    function el(tag, attrs = {}, children = []) {
+      const node = document.createElement(tag);
+      for (const [k, v] of Object.entries(attrs)) {
+        if (v === true) node.setAttribute(k, "");
+        else if (v !== false && v != null) node.setAttribute(k, v);
+      }
+      for (const c of [].concat(children)) {
+        if (c != null) node.append(c.nodeType ? c : document.createTextNode(c));
+      }
+      return node;
+    }
+
+    function labelSpan(f) {
+      const span = el("span", {}, [f.label + " "]);
+      if (f.required) span.append(el("span", { class: "fb-req", title: "Required" }, ["*"]));
+      else span.append(el("em", {}, ["(optional)"]));
+      return span;
+    }
+
+    function renderField(f) {
+      // honeypot handled separately
+      let control;
+      switch (f.type) {
+        case "textarea":
+          control = el("textarea", {
+            name: f.name, rows: 4, required: f.required,
+            maxlength: f.maxLength, placeholder: f.placeholder,
+          });
+          break;
+        case "select":
+          control = el("select", { name: f.name, required: f.required });
+          if (!f.required) control.append(el("option", { value: "" }, ["Choose…"]));
+          for (const o of f.options || []) control.append(el("option", { value: o.value }, [o.label]));
+          break;
+        case "rating":
+          return renderRating(f);
+        case "checkbox": {
+          const wrap = el("label", { class: "fb-field fb-check" });
+          wrap.append(el("input", { type: "checkbox", name: f.name, value: "true" }));
+          wrap.append(el("span", {}, [f.label]));
+          return wrap;
+        }
+        default: // text, email
+          control = el("input", {
+            type: f.type || "text", name: f.name, required: f.required,
+            maxlength: f.maxLength, placeholder: f.placeholder,
+            autocomplete: f.name === "email" ? "email" : f.name === "name" ? "name" : "off",
+          });
+      }
+      const wrap = el("label", { class: "fb-field" }, [labelSpan(f), control]);
+      if (f.help) wrap.append(el("span", { class: "fb-desc", style: "margin:0" }, [f.help]));
+      return wrap;
+    }
+
+    function renderRating(f) {
+      const wrap = el("div", { class: "fb-field" }, [labelSpan(f)]);
+      const group = el("div", { class: "fb-stars", role: "radiogroup", "aria-label": f.label });
+      // 5..1 so CSS row-reverse shows 1..5 left-to-right with proper hover cascade
+      for (let v = 5; v >= 1; v--) {
+        const id = `fb-${f.name}-${v}`;
+        group.append(el("input", { type: "radio", id, name: f.name, value: v, required: f.required }));
+        group.append(el("label", { for: id, title: `${v} star${v > 1 ? "s" : ""}` }, ["★"]));
+      }
+      wrap.append(group);
+      return wrap;
+    }
+
+    function buildForm(widget, cfg) {
+      const form = el("form", { class: "fb-form", novalidate: true });
+      if (cfg.title) form.append(el("h2", { class: "fb-title" }, [cfg.title]));
+      if (cfg.description) form.append(el("p", { class: "fb-desc" }, [cfg.description]));
+
+      for (const f of cfg.fields) form.append(renderField(f));
+
+      // honeypot
+      const hp = el("div", { class: "fb-hp", "aria-hidden": "true" }, [
+        el("label", {}, ["Website", el("input", { type: "text", name: HONEYPOT, tabindex: "-1", autocomplete: "off" })]),
+      ]);
+      form.append(hp);
+
+      const button = el("button", { type: "submit", class: "fb-submit" }, [cfg.submitLabel || "Send"]);
+      const status = el("p", { class: "fb-status", role: "status", "aria-live": "polite" });
+      form.append(button, status);
+      widget.append(form);
+      return { form, button, status };
+    }
+
+    function collect(form, cfg) {
+      const data = { page: location.href, userAgent: navigator.userAgent };
+      for (const f of cfg.fields) {
+        const node = form.elements[f.name];
+        if (!node) continue;
+        if (f.type === "checkbox") data[f.name] = node.checked;
+        else if (f.type === "rating") data[f.name] = node.value ? Number(node.value) : null;
+        else data[f.name] = (node.value || "").trim();
+      }
+      return data;
+    }
+
+    document.querySelectorAll(".fb-widget").forEach((widget) => {
+      const endpoint = widget.dataset.endpoint;
+      const cfg = FEEDBACK_FORM;
+      const { form, button, status } = buildForm(widget, cfg);
+
+      form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        status.textContent = "";
+        status.className = "fb-status";
+        if (!form.reportValidity()) return;
+
+        // honeypot filled => silently pretend success (drop the bot)
+        if (form.elements[HONEYPOT] && form.elements[HONEYPOT].value) {
+          status.textContent = "Thanks! Your feedback was recorded.";
+          status.classList.add("ok");
+          form.reset();
+          return;
+        }
+
+        const payload = collect(form, cfg);
+        button.disabled = true;
+        const label = button.textContent;
+        button.textContent = "Sending…";
+        try {
+          const res = await fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(payload),
+          });
+          if (!res.ok) throw new Error("Server responded " + res.status);
+          status.textContent = "Thanks! Your feedback was recorded.";
+          status.classList.add("ok");
+          form.reset();
+        } catch (err) {
+          status.textContent = "Something went wrong. Please try again.";
+          status.classList.add("err");
+          console.error("[feedback]", err);
+        } finally {
+          button.disabled = false;
+          button.textContent = label;
+        }
+      });
+    });
+  })();
+</script>

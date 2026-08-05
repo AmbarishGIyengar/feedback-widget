@@ -1,0 +1,120 @@
+<!-- Feedback form widget.
+     Drop this into any page, or copy the <form>, <style>, and <script> into your app.
+     Set data-endpoint to your deployed Lambda URL (API Gateway / Function URL). -->
+<div class="fb-widget" data-endpoint="https://YOUR-LAMBDA-URL/feedback">
+  <form class="fb-form" novalidate>
+    <h2 class="fb-title">Send us feedback</h2>
+
+    <label class="fb-field">
+      <span>Name <em>(optional)</em></span>
+      <input type="text" name="name" autocomplete="name" maxlength="80" />
+    </label>
+
+    <label class="fb-field">
+      <span>Email <em>(optional)</em></span>
+      <input type="email" name="email" autocomplete="email" maxlength="120" />
+    </label>
+
+    <label class="fb-field">
+      <span>How would you rate your experience?</span>
+      <select name="rating" required>
+        <option value="">Choose…</option>
+        <option value="5">★★★★★ Excellent</option>
+        <option value="4">★★★★ Good</option>
+        <option value="3">★★★ Okay</option>
+        <option value="2">★★ Poor</option>
+        <option value="1">★ Terrible</option>
+      </select>
+    </label>
+
+    <label class="fb-field">
+      <span>Category</span>
+      <select name="category">
+        <option value="general">General</option>
+        <option value="bug">Bug report</option>
+        <option value="feature">Feature request</option>
+        <option value="ux">Usability</option>
+      </select>
+    </label>
+
+    <label class="fb-field">
+      <span>Your feedback</span>
+      <textarea name="message" rows="4" required maxlength="2000"
+                placeholder="Tell us what's on your mind…"></textarea>
+    </label>
+
+    <button type="submit" class="fb-submit">Send feedback</button>
+    <p class="fb-status" role="status" aria-live="polite"></p>
+  </form>
+</div>
+
+<style>
+  .fb-widget { --fb-accent: #4f46e5; --fb-bg: #fff; --fb-fg: #111827; --fb-border: #d1d5db;
+    max-width: 440px; font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; color: var(--fb-fg); }
+  .fb-form { display: flex; flex-direction: column; gap: 14px; background: var(--fb-bg);
+    padding: 24px; border: 1px solid var(--fb-border); border-radius: 12px; }
+  .fb-title { margin: 0 0 4px; font-size: 1.25rem; }
+  .fb-field { display: flex; flex-direction: column; gap: 6px; font-size: 0.9rem; }
+  .fb-field em { color: #6b7280; font-style: normal; }
+  .fb-field input, .fb-field select, .fb-field textarea {
+    padding: 10px 12px; border: 1px solid var(--fb-border); border-radius: 8px;
+    font: inherit; background: #fff; color: var(--fb-fg); }
+  .fb-field textarea { resize: vertical; }
+  .fb-field :focus-visible { outline: 2px solid var(--fb-accent); outline-offset: 1px; border-color: var(--fb-accent); }
+  .fb-submit { margin-top: 4px; padding: 11px 16px; border: 0; border-radius: 8px;
+    background: var(--fb-accent); color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+  .fb-submit:disabled { opacity: 0.6; cursor: default; }
+  .fb-status { margin: 4px 0 0; font-size: 0.875rem; min-height: 1.2em; }
+  .fb-status.ok { color: #059669; }
+  .fb-status.err { color: #dc2626; }
+</style>
+
+<script>
+  (function () {
+    document.querySelectorAll('.fb-widget').forEach(function (widget) {
+      var endpoint = widget.dataset.endpoint;
+      var form = widget.querySelector('.fb-form');
+      var status = widget.querySelector('.fb-status');
+      var button = widget.querySelector('.fb-submit');
+
+      form.addEventListener('submit', async function (e) {
+        e.preventDefault();
+        status.textContent = '';
+        status.className = 'fb-status';
+
+        if (!form.reportValidity()) return;
+
+        var payload = {
+          name: form.name.value.trim(),
+          email: form.email.value.trim(),
+          rating: Number(form.rating.value),
+          category: form.category.value,
+          message: form.message.value.trim(),
+          page: location.href,
+          userAgent: navigator.userAgent
+        };
+
+        button.disabled = true;
+        button.textContent = 'Sending…';
+        try {
+          var res = await fetch(endpoint, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(payload)
+          });
+          if (!res.ok) throw new Error('Server responded ' + res.status);
+          status.textContent = 'Thanks! Your feedback was recorded.';
+          status.classList.add('ok');
+          form.reset();
+        } catch (err) {
+          status.textContent = 'Something went wrong. Please try again.';
+          status.classList.add('err');
+          console.error('[feedback]', err);
+        } finally {
+          button.disabled = false;
+          button.textContent = 'Send feedback';
+        }
+      });
+    });
+  })();
+</script>
