@@ -120,14 +120,13 @@ async function readFile() {
   if (!res.ok) throw httpError(res.status, await res.text());
 
   const data = await res.json();
-  const decoded = Buffer.from(data.content, 'base64').toString('utf8');
-  let list;
-  try {
-    list = JSON.parse(decoded);
-    if (!Array.isArray(list)) list = [];
-  } catch {
-    list = [];
+  // GitHub leaves the content out for files over 1 MB. Stop here rather than
+  // treat the file as empty, because the next write would erase it.
+  if (data.encoding !== 'base64') {
+    throw new Error(`${DATA_PATH} is too large to read through the Contents API`);
   }
+  const list = JSON.parse(Buffer.from(data.content, 'base64').toString('utf8'));
+  if (!Array.isArray(list)) throw new Error(`${DATA_PATH} is not a JSON list`);
   return { list, sha: data.sha };
 }
 
